@@ -1,0 +1,29 @@
+services:
+  kiro-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kiro-gateway
+    # Uncomment if your host volume permissions require root inside container:
+    # user: "0:0"
+    restart: unless-stopped
+    ports:
+      # Bound to loopback by default; place behind Caddy / Nginx for HTTPS
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./creds:/app/creds
+      - ./debug_logs:/app/debug_logs
+    environment:
+      - TZ=UTC
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 512M

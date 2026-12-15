@@ -1,0 +1,51 @@
+{
+  "name": "kiro-quota-monitor",
+  "displayName": "Kiro Quota Monitor",
+  "description": "Real-time Kiro Pro plan & bonus credit monitor in the VS Code status bar (for kiro-gateway-plus)",
+  "version": "1.0.0",
+  "publisher": "kiro-gateway-plus",
+  "license": "AGPL-3.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "kiroQuota.refresh",
+        "title": "Kiro Quota: Refresh Now"
+      },
+      {
+        "command": "kiroQuota.openDashboard",
+        "title": "Kiro Quota: Open Web Dashboard"
+      }
+    ],
+    "configuration": {
+      "title": "Kiro Quota Monitor",
+      "properties": {
+        "kiroQuota.baseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Kiro Gateway base URL (e.g. http://localhost:8000 or https://your-domain.example). Leave blank to auto-read from ~/.claude/settings.json."
+        },
+        "kiroQuota.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Kiro Gateway PROXY_API_KEY. Leave blank to auto-read from ~/.claude/settings.json and cache securely in VS Code SecretStorage."
+        },
+        "kiroQuota.refreshIntervalSec": {
+          "type": "number",
+          "default": 60,
+          "minimum": 30,
+          "description": "Auto-refresh interval in seconds (minimum 30)."
+        }
+      }
+    }
+  }
+}
