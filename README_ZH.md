@@ -27,7 +27,7 @@
 | **思考加密签名与密文块** | 始终编造占位 `sig_...` | **原样透传 AWS 真实加密 `signature_delta`**（`CAQS...`）+ **`redacted_thinking`** 兼容 |
 | **原生 PDF / 文档多模态** | 降级为 `[Attached document]` 占位符 | 原生接入 Kiro **`UserInputMessage.documents`**（支持 `PDF / MD / TXT / CSV / DOC / XLS`），自动清洗中文/特殊字符文件名并去重 |
 | **MCP 与工具协议细节** | >64 字符 MCP 工具名报 400；忽略 `is_error` 与 `tool_choice` | **>64 字符 MCP 工具名双向无损缩短/还原**、`tool_result.is_error` → `"status": "error"`、**`tool_choice`**（`none` / `any` / `tool`）、清理末尾单字符 `"{"` prefill |
-| **流式稳定性与上下文窗口** | 无心跳保活；固定 200K 上下文 | **15s SSE `ping` 保活**、空响应自动重试、准确区分 **1M / 200K** 上下文模型、现代化 `KiroCLI 3.5.0` 请求头 |
+| **流式稳定性与上下文窗口** | 无心跳保活；固定 200K 上下文 | **15s SSE `ping` 保活**、空响应自动重试、不可重试 `403` 快速熔断、准确区分 **1M / 200K** 上下文模型、与 Desktop OAuth 一致的 `KiroIDE 3.5.0` 桌面端请求头 |
 | **零提示词污染** | 无注入 | **不注入任何洗脑/身份覆盖提示词**，完整保留 Claude Code 与 Claude Desktop 原生人格 |
 | **实时额度监控全家桶** | 无 | 内置 `GET /v1/kiro/usage` 脱敏接口 + 暗色网页看板 `GET /quota` + [`extras/`](extras/README.md) 配套 **VS Code 状态栏插件 / Claude Code `statusLine` / CC Switch 提取脚本** |
 

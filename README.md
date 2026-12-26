@@ -27,7 +27,7 @@
 | **Thinking Cryptographic Signatures** | Always synthetic placeholder `sig_...` | **Passes through real upstream AWS `signature_delta`** (`CAQS...`) + **`redacted_thinking`** block support |
 | **Native PDF & Document Input** | Replaced with `[Attached document]` placeholder | **Native Kiro `UserInputMessage.documents`** (`PDF / MD / TXT / CSV / DOC / XLS`) with Bedrock-safe name sanitization & deduplication |
 | **MCP & Tool Protocol Fidelity** | >64-char MCP names fail 400; `is_error` & `tool_choice` ignored | **Bidirectional lossless >64-char tool name shortening**, `tool_result.is_error` → `"status": "error"`, **`tool_choice`** (`none` / `any` / `tool`), trailing `"{"` prefill cleanup |
-| **Streaming Stability & Context Windows** | No keepalive ping; fixed 200K assumption | **15s SSE `ping` keepalive**, automatic empty-response retry, accurate **1M / 200K** context window map, modern `KiroCLI 3.5.0` headers |
+| **Streaming Stability & Context Windows** | No keepalive ping; fixed 200K assumption | **15s SSE `ping` keepalive**, automatic empty-response retry, non-retryable `403` circuit-breaker, accurate **1M / 200K** context window map, consistent `KiroIDE 3.5.0` desktop headers |
 | **Zero Prompt Pollution** | Clean | **Zero injected persona/override prompts** — preserves native Claude Code & Claude Desktop behavior |
 | **Live Kiro Quota Suite** | None | Built-in `GET /v1/kiro/usage` + dark web dashboard `GET /quota` + **VS Code Status Bar extension**, **Claude Code CLI `statusLine`**, and **CC Switch extractor** in [`extras/`](extras/README.md) |
 

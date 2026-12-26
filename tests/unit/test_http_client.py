@@ -245,6 +245,67 @@ class TestKiroHttpClientRequestWithRetry:
         print("Verification: force_refresh() called...")
         mock_auth_manager_for_http.force_refresh.assert_called_once()
         assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_403_temporarily_suspended_skips_refresh_and_returns_403(self, mock_auth_manager_for_http):
+        """
+        Verify 403 with TEMPORARILY_SUSPENDED returns immediately without token refresh or retries.
+        """
+        http_client = KiroHttpClient(mock_auth_manager_for_http)
+        body = (
+            b'{"message":"Your User ID is temporarily suspended. We detected unusual user activity '
+            b'and locked it as a security precaution.","reason":"TEMPORARILY_SUSPENDED"}'
+        )
+        real_403 = httpx.Response(
+            403,
+            content=body,
+            request=httpx.Request("POST", "https://api.example.com/test"),
+        )
+
+        mock_client = AsyncMock()
+        mock_client.is_closed = False
+        mock_client.build_request = Mock(return_value=Mock())
+        mock_client.send = AsyncMock(return_value=real_403)
+
+        with patch.object(http_client, '_get_client', return_value=mock_client):
+            with patch('kiro.http_client.get_kiro_headers', return_value={}):
+                response = await http_client.request_with_retry(
+                    "POST",
+                    "https://api.example.com/test",
+                    {"data": "value"},
+                    stream=True,
+                )
+
+        assert response.status_code == 403
+        assert await response.aread() == body
+        mock_auth_manager_for_http.force_refresh.assert_not_called()
+        mock_client.send.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_403_repeated_generic_refreshes_once_and_returns_403_not_504(self, mock_auth_manager_for_http):
+        """
+        Verify generic 403 refreshes token at most once and returns the 403 response instead of fake 504.
+        """
+        http_client = KiroHttpClient(mock_auth_manager_for_http)
+        resp1 = httpx.Response(403, content=b'{"message":"Invalid bearer token"}', request=httpx.Request("POST", "https://api.example.com/test"))
+        resp2 = httpx.Response(403, content=b'{"message":"Still forbidden"}', request=httpx.Request("POST", "https://api.example.com/test"))
+
+        mock_client = AsyncMock()
+        mock_client.is_closed = False
+        mock_client.request = AsyncMock(side_effect=[resp1, resp2])
+
+        with patch.object(http_client, '_get_client', return_value=mock_client):
+            with patch('kiro.http_client.get_kiro_headers', return_value={}):
+                response = await http_client.request_with_retry(
+                    "POST",
+                    "https://api.example.com/test",
+                    {"data": "value"},
+                )
+
+        assert response.status_code == 403
+        assert b"Still forbidden" in await response.aread()
+        mock_auth_manager_for_http.force_refresh.assert_called_once()
+        assert mock_client.request.call_count == 2
     
     @pytest.mark.asyncio
     async def test_429_triggers_backoff(self, mock_auth_manager_for_http):

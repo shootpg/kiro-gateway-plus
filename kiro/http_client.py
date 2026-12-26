@@ -32,7 +32,7 @@ with connection pooling for better resource management.
 
 import asyncio
 import json
-from typing import Optional
+from typing import Optional, Tuple
 
 import httpx
 from fastapi import HTTPException
@@ -42,6 +42,90 @@ from kiro.config import MAX_RETRIES, BASE_RETRY_DELAY, FIRST_TOKEN_MAX_RETRIES, 
 from kiro.auth import KiroAuthManager
 from kiro.utils import get_kiro_headers
 from kiro.network_errors import classify_network_error, get_short_error_message, NetworkErrorInfo
+
+
+NON_RETRYABLE_403_REASONS = frozenset({
+    "TEMPORARILY_SUSPENDED",
+    "ACCOUNT_SUSPENDED",
+    "SUSPENDED",
+    "USER_SUSPENDED",
+    "ACCOUNT_LOCKED",
+    "TEMPORARILY_LOCKED",
+    "BANNED",
+    "MONTHLY_REQUEST_COUNT",
+    "DAILY_REQUEST_COUNT",
+    "CREDIT_CONSUMPTION_RATE_EXCEEDED",
+    "OVERAGE_REQUEST_LIMIT_EXCEEDED",
+    "FEATURE_NOT_SUPPORTED",
+    "UNAUTHORIZED_CUSTOMIZATION_RESOURCE_ACCESS",
+    "UNAUTHORIZED_WORKSPACE_CONTEXT_FEATURE_ACCESS",
+})
+
+NON_RETRYABLE_403_PHRASES = (
+    "temporarily suspended",
+    "account is suspended",
+    "account suspended",
+    "account has been suspended",
+    "account has been locked",
+    "user id is suspended",
+    "user id is temporarily suspended",
+    "unusual user activity",
+    "locked it as a security precaution",
+    "permanently banned",
+)
+
+
+async def _inspect_403_response(
+    response: httpx.Response,
+) -> Tuple[bool, Optional[str], Optional[str]]:
+    """
+    Inspect a 403 response body to distinguish account/policy blocks
+    (such as TEMPORARILY_SUSPENDED) from expired access tokens.
+
+    Calls await response.aread() when available so httpx caches the body
+    for subsequent reads by route error handlers.
+    """
+    raw: object = None
+    try:
+        if hasattr(response, "aread") and callable(response.aread):
+            raw = await response.aread()
+        elif hasattr(response, "content"):
+            raw = response.content
+    except Exception:
+        raw = None
+
+    if isinstance(raw, (bytes, bytearray)):
+        text_body = raw.decode("utf-8", errors="replace").strip()
+    elif isinstance(raw, str):
+        text_body = raw.strip()
+    else:
+        return False, None, None
+
+    if not text_body:
+        return False, None, None
+
+    reason: Optional[str] = None
+    message: Optional[str] = None
+    try:
+        payload = json.loads(text_body)
+        if isinstance(payload, dict):
+            raw_reason = payload.get("reason")
+            if isinstance(raw_reason, str) and raw_reason.strip():
+                reason = raw_reason.strip()
+            raw_msg = payload.get("message")
+            if isinstance(raw_msg, str) and raw_msg.strip():
+                message = raw_msg.strip()
+    except Exception:
+        message = text_body[:300]
+
+    if reason and reason.upper() in NON_RETRYABLE_403_REASONS:
+        return True, reason, message
+
+    lower_haystack = (message or text_body).lower()
+    if any(phrase in lower_haystack for phrase in NON_RETRYABLE_403_PHRASES):
+        return True, reason, message
+
+    return False, reason, message
 
 
 class KiroHttpClient:
@@ -207,7 +291,8 @@ class KiroHttpClient:
         client = await self._get_client(stream=stream)
         last_error = None
         last_error_info: Optional[NetworkErrorInfo] = None
-        last_response: Optional[httpx.Response] = None  # Для сохранения последнего 429/5xx
+        last_response: Optional[httpx.Response] = None  # Для сохранения последнего 403/429/5xx
+        token_refreshed = False
         
         for attempt in range(max_retries):
             try:
@@ -238,9 +323,35 @@ class KiroHttpClient:
                 if response.status_code == 200:
                     return response
                 
-                # 403 - token expired, refresh and retry
+                # 403 - distinguish account/policy blocks from expired tokens
                 if response.status_code == 403:
-                    logger.warning(f"Received 403, refreshing token (attempt {attempt + 1}/{MAX_RETRIES})")
+                    last_response = response
+                    is_non_retryable, err_reason, err_msg = await _inspect_403_response(response)
+                    if is_non_retryable:
+                        logger.error(
+                            f"Received non-retryable 403 from Kiro "
+                            f"(reason={err_reason or 'UNKNOWN'}): {(err_msg or '')[:200]} "
+                            f"— skipping token refresh and retries"
+                        )
+                        return response
+
+                    if token_refreshed or attempt >= max_retries - 1:
+                        logger.warning(
+                            f"Received 403 again after token refresh "
+                            f"(reason={err_reason or 'UNKNOWN'}); returning 403 response to caller"
+                        )
+                        return response
+
+                    try:
+                        await response.aclose()
+                    except Exception:
+                        pass
+
+                    token_refreshed = True
+                    logger.warning(
+                        f"Received 403, refreshing token once and retrying "
+                        f"(attempt {attempt + 1}/{max_retries})"
+                    )
                     await self.auth_manager.force_refresh()
                     continue
                 
